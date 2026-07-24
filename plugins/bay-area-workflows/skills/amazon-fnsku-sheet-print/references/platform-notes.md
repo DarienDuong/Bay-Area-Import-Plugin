@@ -1,39 +1,23 @@
 # Platform Notes
 
-Use this reference only when the local machine path or print UI differs from the current device.
+Read this only when the local print UI differs from the default viewer or needs platform-specific wording.
 
-## Path handling
+## Batch location
 
-Treat the Amazon label project as a configurable local folder instead of a fixed absolute path.
+Use the file paths returned by `$amazon-download-fnsku-labels`. Its default workspace batch folder is `FNSKU labels/current/` relative to the downloader's current workspace. Do not substitute a legacy project `downloads` folder or Chrome Downloads unless the user explicitly identifies those files as the batch.
 
-Derived paths:
+## macOS
 
-- labels file: `<project root>/labels.csv`
-- downloads folder: `<project root>/downloads`
+- Preview normally exposes a printer picker and a Scale field; set Scale to `100%`.
+- Keep any `Scale to Fit` option disabled.
 
-Common examples:
+## Windows
 
-- macOS: `/Users/<user>/Documents/amazon-label-printer`
-- macOS: `/Users/<user>/Documents/amazon-label-printer-original`
-- Windows: `C:\\Users\\<user>\\Documents\\amazon-label-printer`
-- Windows: `C:\\Users\\<user>\\Documents\\amazon-label-printer-original`
-
-## macOS printing
-
-- Computer Use may print through Preview or another default PDF viewer.
-- Set printer to `Brother MFC-L2690DW`.
-- Use `100%` scale when the dialog shows a scale field.
-- If the dialog offers `Scale to Fit`, keep it off.
-
-## Windows printing
-
-- Computer Use may print through Edge, Adobe Acrobat, or another default PDF viewer.
-- Set printer to `Brother MFC-L2690DW`.
-- Prefer `Actual Size` or `100%`.
-- Disable `Fit`, `Shrink oversized pages`, or any auto-scaling option.
+- Edge, Adobe Acrobat, and system dialogs may call the setting `Actual Size` or `100%`.
+- Disable `Fit`, `Shrink oversized pages`, or other automatic scaling.
 
 ## Failure handling
 
-- If the project root cannot be found, ask the user for the local project path for that device.
-- If the printer name differs on that device, ask the user for the exact installed printer name before printing.
-- If the viewer does not expose a reliable `100%` or `Actual Size` control, stop and report the blocker instead of guessing.
+- If no unambiguous current batch can be resolved, ask the user for the exact PDF paths or label folder.
+- If the available-printer list does not make the target clear, ask the user to choose an installed printer.
+- If the viewer does not expose a reliable actual-size control, stop before submission and report the blocker.

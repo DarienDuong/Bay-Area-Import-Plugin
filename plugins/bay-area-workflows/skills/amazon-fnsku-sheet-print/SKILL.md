@@ -1,107 +1,56 @@
 ---
 name: amazon-fnsku-sheet-print
-description: Parse shipment spreadsheets where column A is SKU and column H is label quantity, prepare Amazon FNSKU label download batches, count the newest downloaded label PDFs, and print them at 100% scale to a Brother printer. Use when Codex receives a spreadsheet in this fixed layout and needs to turn selected rows into downloaded and printed Amazon FNSKU labels without changing the existing amazon-download-fnsku-labels skill.
+description: Prepare and print Amazon FNSKU labels from shipment spreadsheets, CSV/XLSX files, pasted SKU/quantity lines, or an existing current label batch. Use when Codex must extract or validate seller SKU quantities, coordinate with $amazon-download-fnsku-labels, find that skill's saved current-run PDFs, and print them at actual size to a user-selected available printer.
 ---
 
-# Amazon FNSKU Sheet Print
+# Amazon FNSKU Label Print
 
-Keep this skill separate from `$amazon-download-fnsku-labels`. Never rename, replace, or edit that skill as part of this workflow.
+Use this skill for input preparation and physical printing. Use `$amazon-download-fnsku-labels` for every Seller Central interaction and for creating or collecting label PDFs. Do not duplicate, replace, or modify the downloader's Seller Central workflow.
 
-## Core workflow
+## Accept input flexibly
 
-1. Read the spreadsheet and use only:
-   - column `A` for seller SKU
-   - column `H` for number of labels to print
-2. Ignore all other spreadsheet columns unless the user explicitly changes the rules later.
-3. Determine which rows to use from the user's request.
-   - If the user names specific SKUs, use only those SKUs.
-   - If the user says to use highlighted rows, inspect the sheet and use only the highlighted rows that match the request.
-4. Convert the selected rows into `SKU,quantity` lines.
-5. Hand off the actual Amazon download step to `$amazon-download-fnsku-labels`.
-6. After download completes, count the newest downloaded label PDFs in the download folder.
-7. Use Computer Use to print those newly downloaded PDFs with:
-   - printer `Brother MFC-L2690DW`
-   - scale `100%`
-   - no fit-to-page scaling
+Accept any of the following:
 
-## Project path configuration
+- A shipment spreadsheet, CSV, or XLSX file.
+- Pasted `SKU,quantity` or `SKU\tquantity` lines.
+- A plain-text/CSV file containing SKU and quantity pairs.
+- A user-supplied list of seller SKUs, with quantity `1` only when the user omits it.
+- An existing label batch when the user asks only to print, reprint, or inspect labels.
 
-This skill must work across different devices. Do not hardcode one machine's path as a permanent rule.
+For a known shipment-sheet layout, treat column `A` as seller SKU and column `H` as quantity. Otherwise, inspect headers and sample rows, then use an unambiguous SKU and quantity pair. Honor an explicit column mapping from the user. If the mapping is ambiguous or a selected row has a missing SKU or invalid quantity, stop and ask; do not infer from unrelated columns.
 
-Before running the workflow, determine the local Amazon label project root. Prefer this order:
+Trim only surrounding SKU whitespace. Ignore blank rows. Require quantities to be positive whole numbers. Preserve input order and use only the user-selected rows/SKUs; never add nearby rows.
 
-1. A path explicitly given by the user for this device
-2. A path already provided in prior task context for this device
-3. A likely local project path discovered on disk
+## Choose the operation
 
-The first time this skill is used on a new device, specify the local path of that device's downloaded Amazon label project folder.
+1. If the user requests fresh labels, normalize the requested rows to `SKU,quantity` and hand them to `$amazon-download-fnsku-labels`. Use its default download-only behavior unless the user explicitly requests physical printing in this task.
+2. If the user requests printing/reprinting only, use the supplied PDF paths or identify the current batch as described below. Do not contact Seller Central or create fresh labels.
+3. Before physical printing, obtain explicit confirmation that the loaded stock matches the label paper/layout in the PDFs. Never scale an Amazon label PDF.
 
-The key derived paths vary by device:
+## Handoff and current-batch discovery
 
-- project root: the local `amazon-label-printer` project folder
-- labels file: `<project root>/labels.csv`
-- downloads folder: `<project root>/downloads`
+Treat the downloader's completion result as authoritative. Record its rows marked `downloaded` and use the reported copied workspace paths as the print batch. The expected default output location is `FNSKU labels/current/` relative to the downloader's current workspace, with filenames such as `<seller-SKU>--<quantity>-labels.pdf`.
 
-Read `references/platform-notes.md` when platform-specific handling is needed.
+When paths are not explicitly reported, infer the batch in this order:
 
-## Spreadsheet rules
+1. The downloader's result table, task context, or explicitly supplied workspace/output path.
+2. The `FNSKU labels/current/` folder in the downloader's stated current workspace.
+3. A user-specified label folder.
 
-- Preserve SKUs exactly except for trimming surrounding whitespace.
-- Convert quantities to whole-number label counts.
-- Skip blank rows.
-- If a selected row has a missing SKU or missing quantity, stop and report the bad row instead of guessing.
-- If the user asks for only some SKUs from the sheet, do not include extra rows.
+Inspect only completed `.pdf` files in the resolved folder. Do not use an old `amazon-label-printer/downloads` convention, count arbitrary newest files in Chrome Downloads, or assume one PDF per SKU: the downloader can legitimately create a combined PDF or leave an unmatched file requiring review. If the current-run files cannot be distinguished from prior files, ask the user to identify them or rerun the download workflow; never guess based only on filenames or visual ordering.
 
-## Download handoff
+For an existing batch, show the candidate paths and ask the user to confirm the exact files whenever the folder contains files not clearly tied to the requested run.
 
-Use `$amazon-download-fnsku-labels` for the actual Seller Central download run.
+## Print safely
 
-When invoking that skill:
+Use Computer Use for the operating-system print UI. Print only the confirmed current-batch PDFs.
 
-- update `<project root>/labels.csv` with header `sku,quantity`
-- include only the requested rows
-- keep the run in download-only mode unless the user explicitly changes the workflow later
-- let the user complete Seller Central sign-in and MFA in the temporary Chrome window
-- if the current device does not have the local Amazon label project yet, stop and ask the user for the correct project path or for that project to be copied onto the device first
+1. Select the printer requested by the user. If none is named, inspect the available printers in the print dialog and use the visible system default only when it is unambiguous; otherwise ask the user which installed printer to use. Never assume `Brother MFC-L2690DW`.
+2. Confirm the printer name in the dialog immediately before submission.
+3. Set `100%`, `Actual Size`, or the equivalent. Disable `Fit`, `Fit to Page`, `Scale to Fit`, `Shrink oversized pages`, and all automatic scaling.
+4. Print the complete document for each confirmed PDF (or submit the confirmed multi-file selection only if the UI makes every file and setting visible).
+5. Verify each print submission when the viewer or print queue exposes a reliable status. If the UI cannot expose an actual-size control or the selected printer changes, stop and report the blocker rather than guessing.
 
-## Post-download file counting
+## Report
 
-After the download succeeds, count how many SKUs were downloaded in this batch.
-
-Use this rule:
-
-- the newest downloaded PDFs are at the bottom of the folder in the user's visual workflow
-- count from bottom to top using the number of requested SKUs
-- if 17 SKUs were requested successfully, the newest 17 PDF files belong to this batch
-
-Prefer verifying the actual newest filenames in the folder before printing so the exact files are known.
-
-## Printing workflow
-
-Use Computer Use for the print step after the PDFs exist in the downloads folder.
-
-Requirements:
-
-- go to the configured downloads folder
-- print only the PDFs from the current batch
-- use printer `Brother MFC-L2690DW`
-- set print scale to `100%`
-- do not enable fit-to-page or any scaling mode that changes the label size
-
-If a print dialog opens in a viewer such as Preview or Adobe:
-
-- confirm the correct printer
-- confirm `100%` or `Actual Size`
-- print the full document for that PDF
-- repeat until all batch PDFs are submitted
-
-## Reporting
-
-Report:
-
-- the SKUs selected from the spreadsheet
-- the quantities used
-- every saved PDF path
-- how many batch PDFs were counted for printing
-- any SKU download failure
-- any print blocker or printer mismatch
+Report the normalized SKU/quantity input when one was used, the downloader status for every requested SKU, the exact PDFs selected for printing, the chosen printer, actual-size setting, and every print submission or blocker. Keep source files in place; do not delete Chrome Downloads files or the downloader's current-batch PDFs.
