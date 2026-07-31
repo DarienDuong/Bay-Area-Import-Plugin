@@ -5,7 +5,7 @@ description: Download Amazon FNSKU product labels from Seller Central for a supp
 
 # Download Amazon FNSKU Labels
 
-Use the Browser skill's `tab.playwright` API for all Seller Central interactions. Do not use shell-installed Playwright, a separate local Amazon-label project, browser profiles, cookies, saved passwords, or direct HTTP requests to Seller Central. Work only in the user's existing interactive session; do not request, handle, or store credentials, MFA codes, or session data.
+Use the Browser skill's `tab.playwright` API for Seller Central navigation and page-state inspection. For the label-count spinbutton, use the Computer Use skill's native Chrome controls when Playwright does not cause Seller Central's displayed total to update. Do not use shell-installed Playwright, a separate local Amazon-label project, browser profiles, cookies, saved passwords, or direct HTTP requests to Seller Central. Work only in the user's existing interactive session; do not request, handle, or store credentials, MFA codes, or session data.
 
 ## Playwright operating rules
 
@@ -14,6 +14,15 @@ Use the Browser skill's `tab.playwright` API for all Seller Central interactions
 - Wait for a relevant page state or dialog instead of fixed delays. Use a browser download event only as an additional signal; Seller Central can hand the file to Chrome without emitting that event. For Seller Central controls that update derived totals only after focus leaves a field, explicitly commit the field change with `Enter`, `Tab`, or a click outside the field, then verify the updated page state before continuing.
 - Treat a CAPTCHA, sign-in, MFA, unexpected confirmation, or automation-blocked page as a handoff: stop interacting and ask the user to complete it in the selected browser, then resume from the current page.
 - Do not bypass Amazon controls, anti-bot checks, rate limits, or access restrictions.
+
+## Native quantity-entry rules
+
+- Treat Seller Central's quantity control as an application-controlled native spinbutton: a DOM value change alone is not evidence that Amazon accepted the change.
+- Keep the label tab in the foreground, obtain a fresh Computer Use accessibility state, then use the current spinbutton only. Do not reuse element IDs after switching tabs, opening a dialog, or changing focus.
+- Make direct native keyboard input the primary quantity-edit path: click the spinbutton, use `ControlOrMeta+A`, type the requested integer, then press `Tab`. Read a fresh state and require both the row quantity and `Totals` quantity to match before submitting.
+- Do not alternate Playwright form-entry calls and Computer Use input calls on the same quantity field. Browser automation may inspect the fresh state before or after the native edit, but the active edit itself must use one control path.
+- If direct replacement fails, use the native spinbutton increment/decrement control as a fallback only from a freshly verified numeric starting value. Activate the required direction no more than the exact remaining difference; after every activation, refresh state and require the row and `Totals` values to advance together by one. Stop immediately on a skipped, repeated, nonnumeric, or divergent value; never infer progress from click count alone.
+- If the required difference is large, perform the fallback in bounded batches of at most 10 activations, rechecking the row and `Totals` after each batch. Never click the final print button unless the fresh displayed values exactly equal the request.
 
 ## Collect and confirm the input
 
@@ -34,9 +43,9 @@ Use the Browser skill's `tab.playwright` API for all Seller Central interactions
 4. Use Playwright to operate Seller Central's inventory search or FNSKU/label-printing flow. On SKU Central, expand `See more`, choose `Print item labels`, then identify the newly opened `printitemlabel` tab by matching its URL to the seller SKU. Prefer native bulk selection or batch label creation when the UI supports all requested SKUs; otherwise process the list one SKU at a time.
 5. Verify the matched listing before requesting labels: seller SKU, product title or ASIN, and the displayed FNSKU must correspond to the intended product. Stop and flag any ambiguous, inactive, or unmatched SKU rather than guessing.
 6. On each label page, verify that the row contains the intended seller SKU and that the label count and paper format match the agreed choices. Do not assume that the label page's default is correct.
-   - When changing the label count, target the visible spinbutton in the SKU row. Prefer a human-like edit sequence over a bare `fill`: click or focus the spinbutton, select the existing value with `ControlOrMeta+A`, type the intended quantity, then commit with `Tab`, `Enter`, or a neutral click outside the field.
+   - When changing the label count, target the visible spinbutton in the SKU row. Use the native keyboard sequence in **Native quantity-entry rules** as the primary method; do not use bare `fill`. Use Playwright only to inspect before/after page state.
    - After committing the change, verify both the spinbutton's accessible value and Seller Central's displayed `Totals` row from a fresh DOM snapshot. The per-row value and the displayed total must both equal the intended quantity for a single-SKU request.
-   - If the row input and displayed total disagree, Seller Central has not accepted the quantity for printing. Do not click `Print Item Labels`. Retry the edit once with a different commit method, then stop and hand the page to the user if the total still does not match.
+   - If the row input and displayed total disagree, Seller Central has not accepted the quantity for printing. Do not click `Print Item Labels`. Retry direct native replacement once; then, if a numeric fresh starting value is visible, use the bounded, verified increment/decrement fallback. Stop and hand the page to the user if the total still does not match.
    - For multiple SKU rows, every row input must match its intended quantity and the displayed total must equal the sum of requested quantities. If the total cannot be verified or disagrees, stop before the final print click.
 7. Ask for action-time confirmation immediately before clicking the final `Print Item Labels` button, unless the user explicitly authorized label generation in the current task.
 8. Click the final `Print Item Labels` button exactly once per SKU only after the SKU, paper format, row input label count, and displayed total all match the intended request. Seller Central may show a standard barcode-cover reminder immediately afterward; dismiss that alert once with the browser dialog API. Treat dismissing the reminder as part of the original submission, not as a cancellation, and never click `Print Item Labels` again after the alert closes.
