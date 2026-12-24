@@ -1,4 +1,0 @@
-interface:
-  display_name: "Amazon FNSKU Sheet Print"
-  short_description: "Prepare and print current FNSKU label batches."
-  default_prompt: "Use $amazon-fnsku-sheet-print to prepare FNSKU labels from my spreadsheet, pasted SKU quantities, or current PDF batch; use the companion downloader when fresh labels are needed; then print the confirmed PDFs at actual size to my selected printer."
